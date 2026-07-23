@@ -2,7 +2,7 @@
 
 `pip install prunetokens`
 
-`prunetokens /path/to/model_directory`
+`prunetokens /path/to/model_directory_with_safetensors`
 
 | Model | Before | After | Saved | Vocab |
 |---|---|---|---|---|
