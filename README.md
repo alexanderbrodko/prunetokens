@@ -8,3 +8,6 @@
 |---|---|---|---|---|
 | Qwen3.5-9B-AWQ-4bit | 8.5 GB | 7.0 GB | ~18% | 248k → 146k |
 | MiniCPM5-1B | 2.1 GB | 1.9 GB | ~10% | 130k → 94k |
+
+Pruned models:
+- https://huggingface.co/albex123/Qwen3.5-9B-AWQ-4bit-pruned
