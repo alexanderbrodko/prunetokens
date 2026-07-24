@@ -4,6 +4,8 @@
 
 `prunetokens /path/to/model_directory_with_safetensors`
 
+Requirements: `safetensors` to read and write file. No VRAM required.
+
 | Model | Before | After | Saved | Vocab |
 |---|---|---|---|---|
 | Qwen3.5-9B-AWQ-4bit | 8.5 GB | 7.0 GB | ~18% | 248k → 146k |
