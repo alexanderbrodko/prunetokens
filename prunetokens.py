@@ -133,17 +133,21 @@ def update_tokenizer_with_mapping(original_vocab, new_vocab, old_to_new_mapping,
         with open(os.path.join(output_path, "added_tokens.json"), "w", encoding="utf-8") as added_tokens_file:
             json.dump(updated_added_tokens, added_tokens_file, ensure_ascii=False, indent=2)
 
-    tokenizer_config, tokenizer_config_file = update_file_json('tokenizer_config.json', model_dir, output_path)
-    added_tokens_decoder = tokenizer_config.get("added_tokens_decoder", {})
-    updated_added_tokens_decoder = {}
-    for old_id, token_info in added_tokens_decoder.items():
-        old_id_int = int(old_id)
-        if old_id_int in old_to_new_mapping:
-            new_idx = old_to_new_mapping[old_id_int]
-            updated_added_tokens_decoder[str(new_idx)] = token_info
-    tokenizer_config["added_tokens_decoder"] = updated_added_tokens_decoder
-    json.dump(tokenizer_config, tokenizer_config_file, ensure_ascii=False, indent=2)
-    tokenizer_config_file.close()
+    tokenizer_config_path = os.path.join(model_dir, 'tokenizer_config.json')
+    if os.path.exists(tokenizer_config_path):
+        tokenizer_config, tokenizer_config_file = update_file_json('tokenizer_config.json', model_dir, output_path)
+        added_tokens_decoder = tokenizer_config.get("added_tokens_decoder", {})
+        updated_added_tokens_decoder = {}
+        for old_id, token_info in added_tokens_decoder.items():
+            old_id_int = int(old_id)
+            if old_id_int in old_to_new_mapping:
+                new_idx = old_to_new_mapping[old_id_int]
+                updated_added_tokens_decoder[str(new_idx)] = token_info
+        tokenizer_config["added_tokens_decoder"] = updated_added_tokens_decoder
+        json.dump(tokenizer_config, tokenizer_config_file, ensure_ascii=False, indent=2)
+        tokenizer_config_file.close()
+    else:
+        print("tokenizer_config.json not found, skipping")
 
 def update_config_special_tokens(old_to_new_mapping, model_dir, output_path):
     config_path = os.path.join(model_dir, 'config.json')
@@ -187,8 +191,8 @@ def find_embed_and_lm_head_keys(model_dir, old_vocab_size):
     """Автоматически находит ключи эмбеддингов и lm_head в safetensors файлах"""
     embed_key = None
     lm_head_key = None
-    
-    # Ищем во всех safetensors файлах
+    all_keys = []
+
     for filename in sorted(os.listdir(model_dir)):
         if filename.endswith(".safetensors"):
             filepath = os.path.join(model_dir, filename)
@@ -196,26 +200,43 @@ def find_embed_and_lm_head_keys(model_dir, old_vocab_size):
                 for key in f.keys():
                     val = f.get_slice(key)
                     shape = val.get_shape()
-                    
-                    # Ищем ключи с первой размерностью, равной старому vocab_size
+                    all_keys.append((key, shape))
+
                     if len(shape) >= 2 and shape[0] == old_vocab_size:
                         key_lower = key.lower()
-                        
-                        # Ищем эмбеддинги
+
                         if embed_key is None and "embed" in key_lower:
                             embed_key = key
                             print(f"Found embed key: {key} with shape {shape}")
-                        
-                        # Ищем lm_head
+
                         if lm_head_key is None and "lm_head" in key_lower:
                             lm_head_key = key
                             print(f"Found lm_head key: {key} with shape {shape}")
-    
+
     if embed_key is None:
+        print("\nAll keys found in safetensors files:")
+        for key, shape in sorted(all_keys):
+            print(f"  {key}: {shape}")
         raise ValueError("Could not find embed_tokens weight in any safetensors file!")
+
     if lm_head_key is None:
-        raise ValueError("Could not find lm_head weight in any safetensors file!")
-    
+        # Проверяем tie_word_embeddings в config
+        config_path = os.path.join(model_dir, 'config.json')
+        with open(config_path, "r", encoding="utf-8") as f:
+            config = json.load(f)
+
+        tied = config.get("tie_word_embeddings", False)
+        if "text_config" in config:
+            tied = config["text_config"].get("tie_word_embeddings", tied)
+
+        if tied:
+            print("tie_word_embeddings=True, lm_head shares weights with embed_tokens")
+        else:
+            print("\nAll keys found in safetensors files:")
+            for key, shape in sorted(all_keys):
+                print(f"  {key}: {shape}")
+            raise ValueError("Could not find lm_head weight in any safetensors file!")
+
     return embed_key, lm_head_key
 
 def process_sharded_model(model_dir, output_path, old_to_new_mapping, embed_key, lm_head_key):
@@ -226,7 +247,10 @@ def process_sharded_model(model_dir, output_path, old_to_new_mapping, embed_key,
         if os.path.isfile(src):
             shutil.copy2(src, dst)
 
-    target_keys = {embed_key, lm_head_key}
+    target_keys = {embed_key}
+    if lm_head_key is not None:
+        target_keys.add(lm_head_key)
+
     shards_to_modify = {}
 
     index_file = os.path.join(model_dir, "model.safetensors.index.json")
@@ -261,10 +285,25 @@ def process_sharded_model(model_dir, output_path, old_to_new_mapping, embed_key,
 
         if embed_key in keys:
             update_embedding_layer(data, embed_key, old_to_new_mapping)
-        if lm_head_key in keys:
+        if lm_head_key is not None and lm_head_key in keys:
             update_output_layer(data, lm_head_key, old_to_new_mapping)
 
         save_file(data, dst_path, metadata={'format': 'pt'})
+
+def get_dir_size(path):
+    total = 0
+    for item in os.listdir(path):
+        filepath = os.path.join(path, item)
+        if os.path.isfile(filepath):
+            total += os.path.getsize(filepath)
+    return total
+
+def format_size(size_bytes):
+    if size_bytes >= 1e9:
+        return f"{size_bytes / 1e9:.1f} GB"
+    elif size_bytes >= 1e6:
+        return f"{size_bytes / 1e6:.1f} MB"
+    return f"{size_bytes / 1e3:.1f} KB"
 
 def main():
 
@@ -346,6 +385,16 @@ def main():
     save_removed_tokens(tokens_to_remove, output_path)
 
     print(f"Done! New size: {len(new_vocab)} vocab, {len(old_to_new_mapping)} embedding")
+
+    model_name = os.path.basename(model_dir)
+    before_size = get_dir_size(model_dir)
+    after_size = get_dir_size(output_path)
+    saved_pct = (before_size - after_size) / before_size * 100 if before_size > 0 else 0
+
+    old_vk = round(old_vocab_size / 1000)
+    new_vk = round(len(new_vocab) / 1000)
+
+    print(f"\n| {model_name} | {format_size(before_size)} | {format_size(after_size)} | ~{saved_pct:.0f}% | {old_vk}k → {new_vk}k |")
 
 
 if __name__ == "__main__":
