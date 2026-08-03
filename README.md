@@ -15,3 +15,8 @@ Requirements: `safetensors` to read and write file. No VRAM required.
 
 Pruned models:
 - https://huggingface.co/albex123/Qwen3.5-9B-AWQ-4bit-pruned
+
+## UPDATE 1.3:
+|         Model       | Before | After  |Saved | Vocab       |
+|---------------------|--------|--------|------|-------------|
+| Qwen3.5-9B-AWQ-4bit | 8.5 GB | 6.8 GB | ~20% | 248k → 137k |
