@@ -9,16 +9,27 @@ import shutil
 from sys import argv
 
 def collect_nonlatin_tokens(vocab, tokens_to_remove):
-    essential_symbols = ['Ġ', 'Ċ', 'ċ', 'ĉ', 'ð', '¾']
+    essential_symbols = {'Ġ', 'Ċ', 'ċ', 'ĉ', 'ð', '¾'}
+    
     for token, index in vocab.items():
-        try:
-            token_converted = token.encode('latin1').decode('utf-8')
-        except:
-            token_converted = token
-
-        if all(0 < ord(c) < 256 or c in essential_symbols for c in token):
+        # Оригинальная проверка
+        if not all(0 < ord(c) < 256 or c in essential_symbols for c in token):
+            tokens_to_remove.add(token)
             continue
-        tokens_to_remove.add(token)
+        
+        # Дополнительная: удаляем если есть байты > 127
+        try:
+            raw = token.encode('latin1')
+        except:
+            continue
+        
+        # Одиночный байт — не трогаем
+        if len(raw) <= 1:
+            continue
+        
+        # Если есть хотя бы один байт > 127 — удаляем
+        if any(b > 127 for b in raw):
+            tokens_to_remove.add(token)
 
 def collect_low_influence_tokens(embedding_weights, vocab, tokens_to_remove, influence_threshold=0.02):
     token_weights = {}
@@ -91,7 +102,9 @@ def update_tokenizer_with_mapping(original_vocab, new_vocab, old_to_new_mapping,
         updated_added_tokens[token] = new_idx
 
     original_merges = tokenizer_json["model"].get("merges", [])
+    
     updated_merges = []
+
     for merge_pair in original_merges:
         if isinstance(merge_pair, list):
             merging_tokens = merge_pair
@@ -99,8 +112,15 @@ def update_tokenizer_with_mapping(original_vocab, new_vocab, old_to_new_mapping,
             merging_tokens = merge_pair.split()
         else:
             continue
-        if len(merging_tokens) == 2 and all(token in new_vocab for token in merging_tokens):
+
+        if len(merging_tokens) != 2:
+            continue
+
+        a, b = merging_tokens
+
+        if a in new_vocab and b in new_vocab and (a + b) in new_vocab:
             updated_merges.append(merge_pair)
+
     tokenizer_json["model"]["merges"] = updated_merges
 
     json.dump(tokenizer_json, tokenizer_file, ensure_ascii=False, indent=2)
@@ -251,7 +271,7 @@ def main():
     if len(argv) != 2:
         raise ValueError("Usage: prunetokens <path_to_model_dir>")
 
-    model_dir = argv[1]
+    model_dir = os.path.normpath(argv[1])
     output_path = model_dir + "_pruned"
     os.makedirs(output_path, exist_ok=True)
 
