@@ -358,7 +358,7 @@ def main():
     parser = ArgumentParser(description="Prune model vocabulary")
     parser.add_argument("model_dir")
     parser.add_argument("--mode", required=True, choices=["nonlatin", "freq"])
-        parser.add_argument("--sample", nargs="+", help="Sample text with tokens to keep.")
+    parser.add_argument("--sample", nargs="+", help="Sample text with tokens to keep.")
     parser.add_argument("--target-tokens", type=int, default=35000)
     parser.add_argument("--pad-multiple", type=int, default=64)
     parser.add_argument("--output")
