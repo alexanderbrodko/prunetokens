@@ -15,7 +15,7 @@ Requirements: `tokenizers`, `safetensors` to read and write file. No VRAM requir
 
 ### Keep only tokens that are relevant to your own vocabulary
 
-`prunetokens /path/to/model_directory_with_safetensors --mode freq --dict samples.txt --target-tokens 30000`
+`prunetokens /path/to/model_directory_with_safetensors --mode freq --sample text1.txt text2.txt --target-tokens 30000`
 
 | Model | Before | After | Saved | Vocab |
 |---|---|---|---|---|

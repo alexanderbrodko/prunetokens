@@ -6,7 +6,7 @@ long_description = Path("README.md").read_text(encoding="utf-8")
 
 setup(
     name="prunetokens",
-    version="0.1.5",
+    version="0.1.6",
     description="Prune unused tokens from LLM models",
     long_description=long_description,
     long_description_content_type="text/markdown",  # <-- важно!

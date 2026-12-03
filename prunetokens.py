@@ -105,12 +105,18 @@ def collect_nonlatin_tokens(vocab):
 
 # ==================== Mode: freq + semantic fill ====================
 
-def keep_counts(tok, path, n):
+def keep_counts(tok, paths, n):
     g = torch.zeros(n)
-    txt = open(path, encoding="utf-8").read()
-    for i in range(0, len(txt), 200000):
-        for tid in tok.encode(txt[i:i+200000], add_special_tokens=False).ids:
-            if tid < n: g[tid] += 1
+    for path in paths:
+        print(f"  Reading {path}...")
+        with open(path, encoding="utf-8") as f:
+            while True:
+                txt = f.read(200000)
+                if not txt:
+                    break
+                for tid in tok.encode(txt, add_special_tokens=False).ids:
+                    if tid < n:
+                        g[tid] += 1
     return g
 
 def load_embedding_weights(model_dir, embed_key):
@@ -164,14 +170,14 @@ def protected_ids(decoded, extra_ids):
         elif s.isdigit(): prot.add(i)
     return prot
 
-def frequency_prune(model_dir, keep_text, vocab, merges, added_tokens, special_tokens_ids, target_kept):
+def frequency_prune(model_dir, sample_paths, vocab, merges, added_tokens, special_tokens_ids, target_kept):
     tok = Tokenizer.from_file(os.path.join(model_dir, "tokenizer.json"))
     n = max(vocab.values()) + 1
     id2raw = {i: "" for i in range(n)}
     for s, i in vocab.items(): id2raw[i] = s
     
-    print(f"Counting tokens in {keep_text}...")
-    g = keep_counts(tok, keep_text, n)
+    print(f"Counting tokens in {len(sample_paths)} sample file(s)...")
+    g = keep_counts(tok, sample_paths, n)
     
     decoded = []
     for i in range(n):
@@ -352,7 +358,7 @@ def main():
     parser = ArgumentParser(description="Prune model vocabulary")
     parser.add_argument("model_dir")
     parser.add_argument("--mode", required=True, choices=["nonlatin", "freq"])
-    parser.add_argument("--dict", help="Text file for freq mode")
+        parser.add_argument("--sample", nargs="+", help="Sample text with tokens to keep.")
     parser.add_argument("--target-tokens", type=int, default=35000)
     parser.add_argument("--pad-multiple", type=int, default=64)
     parser.add_argument("--output")
@@ -380,11 +386,12 @@ def main():
         print("Mode: Remove non-latin tokens")
         tokens_to_remove = collect_nonlatin_tokens(vocab)
     else:
-        if not args.dict: raise ValueError("--dict required for freq mode")
-        print(f"Mode: Frequency pruning (target={args.target_tokens})")
+        if not args.sample:
+            raise ValueError("--sample required for freq mode")
+        print(f"Mode: Frequency pruning (target={args.target_tokens}, files={len(args.sample)})")
         merges = tokenizer_json["model"].get("merges", [])
         tokens_to_remove = frequency_prune(
-            model_dir, args.dict, vocab, merges, added_tokens,
+            model_dir, args.sample, vocab, merges, added_tokens,
             all_special, args.target_tokens
         )
     
